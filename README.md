@@ -2,7 +2,7 @@
 A simple CLI-based encryption/decryption utility for txt files on windows
 
 ## Usage
-Type `dotnet run` to start the CLI application, then follow the prompts. Files specified for encryption must be identified in relation to the working directory. Once encrypted, specified files will be deleted (if permission exists). When a file is decrypted, it will be added to the working directory.
+Install C# and run from VSCode to start the CLI application, then follow the prompts. Files specified for encryption must be identified in relation to the working directory. Once encrypted, specified files will be deleted (if permission exists). When a file is decrypted, it will be added to the working directory.
 
 ## Purpose
 This is a tiny project I'm writing for an interview at a company. This company deals with medical data, so I thought it would be useful to demonstrate my ability to safely and securely store data that would be resistant to attacks in the case of leaked ciphertext.
