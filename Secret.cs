@@ -75,7 +75,7 @@ class Secret
     {
         try
             {
-                FileStream fs = Open("cipher\\" + id + "-hash.txt", FileMode.Open);
+                FileStream fs = Open("cipher\\" + id + "-pword.txt", FileMode.Open);
                 FileStream ivfs = Open("cipher\\" + id + "-iv.txt", FileMode.Open);
                 string iv = ivfs.ReadAllText();
 
@@ -95,16 +95,17 @@ class Secret
 
             } catch (Exception e)
             {
-                Console.WriteLine("Issue decrypting: " + e);
+                Console.WriteLine($"Issue decrypting file: {e}\n Returning...");
             }
     }
-    static void newFile(string id)
+    static async Task newFile(string id)
     {
         try
         {
             Console.WriteLine("Please specify a file to encrypt: \n >> ");
             string fname = Console.ReadLine();
-            FileStream fin = Open();
+            // Will throw an exception if it doesn't exist, which we have handled below
+            FileStream fin = Open(fname, FileMode.Open);
 
             Console.WriteLine("Please enter a password for " + id + ":\n >> ");
             string pass = Console.ReadLine();
@@ -117,14 +118,37 @@ class Secret
                 return;
             }
 
-            Aes aes = Aes.Create();
+            string newHashIn = pass + salt;
+            SHA3_256 sha = SHA3_256.Create();
+            byte[] newHash = sha.ComputeHash(newHashIn + salt);
+            FileStream pfout = Open("ciphers\\" + id + "-pword.txt", FileMode.Create);
+            await pfout.WriteAsync(newHash, 0, newHash.length);
+            pfout.Close();
 
+            Aes aes = Aes.Create();
+            byte[] key = (byte[]) pass;
+            aes.Key = key;
+            byte[] iv = aes.IV;
+
+            FileStream ivfout = Open("ciphers\\" + id + "-iv.txt", FileMode.Create);
+            await ivfout.WriteAsync(iv, 0, iv.Length);
+            ivfout.Close();
+
+            FileStream fout = Open("ciphers\\" + id + "-cipher.txt", FileMode.Create);
+
+            CryptoStream cs = new(fout, aes.CreateEncryptor(), CryptoStreamMode.Write());
+            StreamWriter sw = new(cs);
+            sw.WriteLine(await fin.ReadAllText());
+            fin.Close();
+            fout.Close();
+            Console.WriteLine("File encrypted");
+            
 
         } catch (Exception e)
         {
             // Would be better to catch different exceptions and specify what failed, but this is a small demo
             // so I will omit that for sake of brevity
-            Console.WriteLine("Issue writing encrypted file for " + id);
+            Console.WriteLine($"Issue creating new encrypted file: {e}\n Returning...");
         }
     }
 }
