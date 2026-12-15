@@ -1,5 +1,6 @@
 # Taken from https://github.com/github/gitignore/blob/main/Global/VisualStudioCode.gitignore
 # Visual Studio Code
+*.txt
 .vscode/*
 !.vscode/settings.json
 !.vscode/tasks.json

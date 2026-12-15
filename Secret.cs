@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Collections.Generic;
 using System.Numerics;
 using Microsoft.VisualBasic;
+using System.Text;
 
 class Secret
 {    
@@ -12,13 +13,12 @@ class Secret
     // Should normally store this with the ciphertext but declaring here for sake of brevity
     const string salt = "91BUz";
 
-    // Identifier is key, val is ciphertext
-    Dictionary<string, Vector2<string, string>> hashes;
-
     static void Main(string[] args)
     {
+        // Identifier is key, val is ciphertext
         Directory.CreateDirectory(dirName);
-        loadHashes();
+        Dictionary<string, string> hashes = new Dictionary<string, string>();
+        loadHashes(hashes);
 
         string identifier = "init";
 
@@ -26,15 +26,20 @@ class Secret
         while (identifier != null && !identifier.Equals(""))
         {
             Console.Write("\nPlease enter a file encryption identifier:\n >> ");
-            string identifier = Console.ReadLine();
+            identifier = Console.ReadLine()!;
+
+            if (identifier.Equals(""))
+            {
+                return;
+            }
 
             if (hashes.ContainsKey(identifier))
             {
-                Console.Write("\nPlease enter password for " + line + ":\n >> ");
-                string passAttempt = Console.ReadLine();
+                Console.Write("\nPlease enter password for " + identifier + ":\n >> ");
+                string passAttempt = Console.ReadLine()!;
                 string hash = hashes[identifier];
                 SHA3_256 sha = SHA3_256.Create();
-                string hashAttempt = sha.ComputeHash(passAttempt + salt);
+                string hashAttempt = Encoding.ASCII.GetString(sha.ComputeHash(Encoding.ASCII.GetBytes(passAttempt + salt)));
 
                 if (!hashAttempt.Equals(hash))
                 {
@@ -43,13 +48,13 @@ class Secret
                 }
 
                 // If the hash is correct, we retrieve the file and decrypt it using the user's input as the key
-                getFile(identifier);
+                getFile(identifier, passAttempt);
             }
 
             else
             {
                 Console.Write("Do you wish to encrypt a new file with identifier " + identifier + "? Y/n\n >> ");
-                string response = Console.ReadLine();
+                string response = Console.ReadLine()!;
                 response = response.ToLower();
 
                 if (!response.Equals("y"))
@@ -66,31 +71,34 @@ class Secret
         return;
     }
 
-    static void loadHashes()
+    static Dictionary<string, string> loadHashes(Dictionary<string, string> dict)
     {
-        
+        // Don't want a try catch here because we want the program to halt if this doesn't work
+        foreach (string file in Directory.EnumerateFiles("cipher", "*-pword.txt"))
+        {
+            string id = file.Substring(0, file.Length - 10);
+            string hash = File.ReadAllText(file);
+            dict.Add(id, hash);
+        }
+
+        return dict;
     }
 
-    static void getFile(string id)
+    static void getFile(string id, string passAttempt)
     {
         try
             {
-                FileStream fs = Open("cipher\\" + id + "-pword.txt", FileMode.Open);
-                FileStream ivfs = Open("cipher\\" + id + "-iv.txt", FileMode.Open);
-                string iv = ivfs.ReadAllText();
-
+                byte[] iv = Encoding.ASCII.GetBytes(File.ReadAllText("cipher\\" + id + "-iv.txt"));
+                byte[] cipher = Encoding.ASCII.GetBytes(File.ReadAllText("cipher\\" + id + "-cipher.txt"));
+                byte[] pat = Encoding.ASCII.GetBytes(passAttempt);
                 Aes aes = Aes.Create();
                 // Code below is lifted pretty much verbatim from C# doc
-                CryptoStream cs = new CryptoStream(fs, aes.CreateDecryptor(passAttempt, (byte[]) iv), CryptoStreamMode.Read);
-                StreamReader decryptReader = new(cs);
-                string decrypt = await decryptReader.ReadToEndAsync();
+                string decrypt = DecryptStringFromBytes_Aes(cipher, pat, iv);
 
-                FileStream fout = Open(id + "-decrypt.txt", FileMode.OpenOrCreate);
-                await fout.WriteAsync((byte[]) decrypt);
+                FileStream fout = File.Open(id + "-decrypt.txt", FileMode.OpenOrCreate);
+                fout.Write(Encoding.ASCII.GetBytes(decrypt));
                 Console.WriteLine("File successfully decrypted and stored in " + id + "-decrypt.txt");
                 
-                fs.Close();
-                ivfs.Close();
                 fout.Close();
 
             } catch (Exception e)
@@ -98,19 +106,20 @@ class Secret
                 Console.WriteLine($"Issue decrypting file: {e}\n Returning...");
             }
     }
-    static async Task newFile(string id)
+    static void newFile(string id)
     {
         try
         {
-            Console.WriteLine("Please specify a file to encrypt: \n >> ");
-            string fname = Console.ReadLine();
+            Console.Write("Please specify a file to encrypt: \n >> ");
+            string fname = Console.ReadLine()!;
             // Will throw an exception if it doesn't exist, which we have handled below
-            FileStream fin = Open(fname, FileMode.Open);
 
-            Console.WriteLine("Please enter a password for " + id + ":\n >> ");
-            string pass = Console.ReadLine();
-            Console.WriteLine("Please confirm password:\n >> ");
-            string pass2 = Console.ReadLine();
+            byte[] unencrypted = Encoding.ASCII.GetBytes(File.ReadAllText(fname));
+
+            Console.Write("Please enter a password for " + id + ":\n >> ");
+            string pass = Console.ReadLine()!;
+            Console.Write("Please confirm password:\n >> ");
+            string pass2 = Console.ReadLine()!;
 
             if (!pass.Equals(pass2))
             {
@@ -120,26 +129,33 @@ class Secret
 
             string newHashIn = pass + salt;
             SHA3_256 sha = SHA3_256.Create();
-            byte[] newHash = sha.ComputeHash(newHashIn + salt);
-            FileStream pfout = Open("ciphers\\" + id + "-pword.txt", FileMode.Create);
-            await pfout.WriteAsync(newHash, 0, newHash.length);
+            byte[] newHash = sha.ComputeHash(Encoding.ASCII.GetBytes(newHashIn));
+            FileStream pfout = File.Open("cipher\\" + id + "-pword.txt", FileMode.Create);
+            pfout.Write(newHash, 0, newHash.Length);
             pfout.Close();
 
             Aes aes = Aes.Create();
-            byte[] key = (byte[]) pass;
+            int keyLen = aes.Key.Length;
+
+            while (pass.Length < keyLen)
+            {
+                pass += " ";
+            }
+
+            byte[] key = Encoding.ASCII.GetBytes(pass);
+
             aes.Key = key;
             byte[] iv = aes.IV;
 
-            FileStream ivfout = Open("ciphers\\" + id + "-iv.txt", FileMode.Create);
-            await ivfout.WriteAsync(iv, 0, iv.Length);
+            FileStream ivfout = File.Open("cipher\\" + id + "-iv.txt", FileMode.Create);
+            ivfout.Write(iv, 0, iv.Length);
             ivfout.Close();
 
-            FileStream fout = Open("ciphers\\" + id + "-cipher.txt", FileMode.Create);
+            byte[] encrypted = EncryptStringToBytes_Aes(Encoding.ASCII.GetString(unencrypted), aes.Key, aes.IV);
 
-            CryptoStream cs = new(fout, aes.CreateEncryptor(), CryptoStreamMode.Write());
-            StreamWriter sw = new(cs);
-            sw.WriteLine(await fin.ReadAllText());
-            fin.Close();
+            FileStream fout = File.Open("cipher\\" + id + "-cipher.txt", FileMode.Create);
+            fout.Write(encrypted, 0, encrypted.Length);
+
             fout.Close();
             Console.WriteLine("File encrypted");
             
@@ -151,4 +167,91 @@ class Secret
             Console.WriteLine($"Issue creating new encrypted file: {e}\n Returning...");
         }
     }
+
+    // All code below here has been shamelessly copied from the C# documentation at 
+    // https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.aes?view=net-10.0
+    static byte[] EncryptStringToBytes_Aes(string plainText, byte[] Key, byte[] IV)
+        {
+            // Check arguments.
+            if (plainText == null || plainText.Length <= 0)
+                throw new ArgumentNullException("plainText");
+            if (Key == null || Key.Length <= 0)
+                throw new ArgumentNullException("Key");
+            if (IV == null || IV.Length <= 0)
+                throw new ArgumentNullException("IV");
+            byte[] encrypted;
+
+            // Create an Aes object
+            // with the specified key and IV.
+            using (Aes aesAlg = Aes.Create())
+            {
+                aesAlg.Key = Key;
+                aesAlg.IV = IV;
+
+                // Create an encryptor to perform the stream transform.
+                ICryptoTransform encryptor = aesAlg.CreateEncryptor(aesAlg.Key, aesAlg.IV);
+
+                // Create the streams used for encryption.
+                using (MemoryStream msEncrypt = new MemoryStream())
+                {
+                    using (CryptoStream csEncrypt = new CryptoStream(msEncrypt, encryptor, CryptoStreamMode.Write))
+                    {
+                        using (StreamWriter swEncrypt = new StreamWriter(csEncrypt))
+                        {
+                            //Write all data to the stream.
+                            swEncrypt.Write(plainText);
+                        }
+                    }
+
+                    encrypted = msEncrypt.ToArray();
+                }
+            }
+
+            // Return the encrypted bytes from the memory stream.
+            return encrypted;
+        }
+
+        static string DecryptStringFromBytes_Aes(byte[] cipherText, byte[] Key, byte[] IV)
+        {
+            // Check arguments.
+            if (cipherText == null || cipherText.Length <= 0)
+                throw new ArgumentNullException("cipherText");
+            if (Key == null || Key.Length <= 0)
+                throw new ArgumentNullException("Key");
+            if (IV == null || IV.Length <= 0)
+                throw new ArgumentNullException("IV");
+
+            // Declare the string used to hold
+            // the decrypted text.
+            string plaintext = null;
+
+            // Create an Aes object
+            // with the specified key and IV.
+            using (Aes aesAlg = Aes.Create())
+            {
+                aesAlg.Key = Key;
+                aesAlg.IV = IV;
+
+                // Create a decryptor to perform the stream transform.
+                ICryptoTransform decryptor = aesAlg.CreateDecryptor(aesAlg.Key, aesAlg.IV);
+
+                // Create the streams used for decryption.
+                using (MemoryStream msDecrypt = new MemoryStream(cipherText))
+                {
+                    using (CryptoStream csDecrypt = new CryptoStream(msDecrypt, decryptor, CryptoStreamMode.Read))
+                    {
+                        using (StreamReader srDecrypt = new StreamReader(csDecrypt))
+                        {
+
+                            // Read the decrypted bytes from the decrypting stream
+                            // and place them in a string.
+                            plaintext = srDecrypt.ReadToEnd();
+                        }
+                    }
+                }
+            }
+
+            return plaintext;
+        }
+
 }
