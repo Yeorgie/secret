@@ -62,7 +62,7 @@ class Secret
                     continue;
                 }
 
-                newFile(identifier);
+                hashes = newFile(identifier, hashes);
 
                 continue;
             }
@@ -106,7 +106,7 @@ class Secret
                 Console.WriteLine($"Issue decrypting file: {e}\n Returning...");
             }
     }
-    static void newFile(string id)
+    static Dictionary<string, string> newFile(string id, Dictionary<string, string> dict)
     {
         try
         {
@@ -124,7 +124,7 @@ class Secret
             if (!pass.Equals(pass2))
             {
                 Console.WriteLine("Passwords do not match. Returning...");
-                return;
+                return dict;
             }
 
             string newHashIn = pass + salt;
@@ -158,13 +158,19 @@ class Secret
 
             fout.Close();
             Console.WriteLine("File encrypted");
-            
+
+            SHA3_256 sha2 = SHA3_256.Create();
+            string hashAttempt = Encoding.ASCII.GetString(sha2.ComputeHash(Encoding.ASCII.GetBytes(pass + salt)));
+            dict.Add(id, hashAttempt);
+
+            return dict;
 
         } catch (Exception e)
         {
             // Would be better to catch different exceptions and specify what failed, but this is a small demo
             // so I will omit that for sake of brevity
             Console.WriteLine($"Issue creating new encrypted file: {e}\n Returning...");
+            return dict;
         }
     }
 
